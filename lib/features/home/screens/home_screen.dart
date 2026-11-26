@@ -62,7 +62,8 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends ConsumerState<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen>
+    with WidgetsBindingObserver {
   late final BackgroundSyncService _backgroundSync;
   late final ProviderSubscription<User?> _activeUserSubscription;
 
@@ -79,6 +80,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     _backgroundSync = BackgroundSyncService();
     _activeUserSubscription = ref.listenManual<User?>(
@@ -90,10 +92,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _isDisposed = true;
     _activeUserSubscription.close();
     unawaited(_backgroundSync.stop());
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _backgroundSync.refresh();
   }
 
   void _scheduleBackgroundSync(String? userId) {
@@ -115,10 +123,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         return;
       }
 
+      final repository = ref.read(libraryRepositoryProvider);
       _backgroundSync.start(
         userId: userId,
-        notesStream:
-            ref.read(libraryRepositoryProvider).watchDeletedNotes(userId),
+        notesStream: repository.watchCacheNotes(userId),
+        foldersStream: repository.watchCacheFolders(userId),
       );
     });
   }
@@ -147,7 +156,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final selectedIndex = _locationToIndex(location);
     final isWide = MediaQuery.sizeOf(context).width >= 860;
     final palette = context.scholarPalette;
-    final user = ref.watch(activeUserProvider);
+    final user = ref.watch(activeProfileProvider);
 
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -258,7 +267,7 @@ class DashboardView extends ConsumerWidget {
     final statistics = semester == null
         ? null
         : ref.watch(semesterStatisticsProvider(semester.id)).valueOrNull;
-    final user = ref.watch(activeUserProvider);
+    final user = ref.watch(activeProfileProvider);
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= 900;
     final hasTodayContent = urgentCountdown != null || quizToResume != null;

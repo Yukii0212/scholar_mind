@@ -132,4 +132,21 @@ void main() {
     expect(await legacyA.exists(), isFalse);
     expect(await legacyB.exists(), isTrue);
   });
+
+  test('bytes downloaded before logout cannot be published afterward', () async {
+    const storagePath = 'users/account-a/notes/note-a/source.txt';
+    final canCache = FileCacheService.writeGuard(storagePath);
+    await FileCacheService.clearUserCache('account-a');
+
+    await expectLater(
+      FileCacheService.saveBytes(
+        storagePath: storagePath,
+        fileName: 'source.txt',
+        bytes: const [1],
+        shouldStore: canCache,
+      ),
+      throwsStateError,
+    );
+    expect(await FileCacheService.exists(storagePath, 'source.txt'), isFalse);
+  });
 }

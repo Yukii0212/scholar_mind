@@ -9,6 +9,7 @@ import '../domain/models/share/share_result.dart';
 class ShareLinkService {
   const ShareLinkService();
 
+  static const directLinkPrefix = 'v2_';
   static final Set<String> _migratedOwners = {};
   static final Map<String, Future<void>> _ownerMigrations = {};
 
@@ -70,8 +71,13 @@ class ShareLinkService {
     Map<String, int> resourceCounts = const {},
   }) async {
     final firestore = FirebaseFirestore.instance;
-    final document = firestore.collection('export_links').doc();
     final location = _storageLocation(ownerId, storagePath);
+    if (!location.storageShareId.startsWith(directLinkPrefix)) {
+      throw ArgumentError('New shares require a versioned storage ID.');
+    }
+    final document = firestore
+        .collection('export_links')
+        .doc(location.storageShareId);
 
     final expiresAt = expiry.calculateExpiry();
 
@@ -85,19 +91,7 @@ class ShareLinkService {
       'resourceCounts': resourceCounts,
     };
 
-    final batch = firestore.batch();
-    batch.set(document, linkData);
-    batch.set(
-      firestore
-          .collection('export_storage_access')
-          .doc(location.storageShareId),
-      _storageAccessData(
-        ownerId: ownerId,
-        shareLinkId: document.id,
-        storagePath: storagePath,
-      ),
-    );
-    await batch.commit();
+    await document.set(linkData);
 
     final url = Uri.parse(
       'scholarmind://share/${document.id}',
@@ -159,6 +153,7 @@ class ShareLinkService {
       }
 
       final location = _storageLocation(ownerId, storagePath);
+      if (location.storageShareId.startsWith(directLinkPrefix)) continue;
       pending[location.storageShareId] = _StorageAccessCandidate(
         shareLinkId: document.id,
         storagePath: storagePath,

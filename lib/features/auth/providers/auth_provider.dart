@@ -52,12 +52,25 @@ Stream<User?> authState(AuthStateRef ref) {
 /// progress, and it reports a newly signed-in user before the surrounding UI
 /// has finished the sign-in operation. Gating user-scoped providers on the
 /// controller prevents old listeners from crossing account boundaries.
-final activeUserProvider = Provider<User?>((ref) {
-  if (ref.watch(authControllerProvider).isLoading) {
-    return null;
-  }
+final authSessionProvider = Provider<AsyncValue<User?>>((ref) {
+  final authState = ref.watch(authStateProvider);
+  final action = ref.watch(authControllerProvider);
+  return action.isLoading ? const AsyncValue.loading() : authState;
+});
 
-  return ref.watch(authStateProvider).valueOrNull;
+final activeUserProvider = Provider<User?>((ref) {
+  return ref.watch(authSessionProvider).asData?.value;
+});
+
+final _userChangesProvider = StreamProvider.autoDispose<User?>((ref) {
+  return ref.watch(firebaseAuthProvider).userChanges();
+});
+
+final activeProfileProvider = Provider.autoDispose<User?>((ref) {
+  final user = ref.watch(activeUserProvider);
+  if (user == null) return null;
+  final profile = ref.watch(_userChangesProvider).asData?.value;
+  return profile?.uid == user.uid ? profile : user;
 });
 
 @Riverpod(keepAlive: true)
@@ -82,15 +95,10 @@ class AuthController extends _$AuthController {
         idToken: googleAuth.idToken,
       );
 
-      final userCredential =
-          await ref.read(firebaseAuthProvider).signInWithCredential(credential);
-
-      await userCredential.user?.getIdToken();
+      await ref.read(firebaseAuthProvider).signInWithCredential(credential);
       state = const AsyncValue.data(null);
-    } catch (e, st) {
-      ("GOOGLE SIGN IN ERROR: $e");
-
-      state = AsyncValue.error(e, st);
+    } catch (error, stackTrace) {
+      state = AsyncValue.error(error, stackTrace);
     }
   }
 

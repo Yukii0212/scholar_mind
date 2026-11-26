@@ -4,6 +4,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 
+import '../../../core/services/resource_manager.dart';
 import '../domain/note_item.dart';
 import '../screens/office_document_viewer_screen.dart';
 import '../screens/pdf_viewer_screen.dart';
@@ -37,26 +38,45 @@ class FileOpenService {
       BuildContext context,
       NoteItem note,
       ) async {
-    final file = await _ensureCachedFile(note);
+    ResourceManager.markOpened(note.storagePath);
+    try {
+      final file = await _ensureCachedFile(note);
 
-    if (!context.mounted) return;
+      if (!context.mounted) return;
 
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => PdfViewerScreen(
-          file: file,
-          title: note.displayFileName,
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => PdfViewerScreen(
+            file: file,
+            title: note.displayFileName,
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      ResourceManager.markClosed(note.storagePath);
+    }
   }
 
   static Future<void> _openOfficeDocument(
       BuildContext context,
       NoteItem note,
       ) async {
-    final url =
-        await FirebaseStorage.instance.ref(note.storagePath).getDownloadURL();
+    final file = await _ensureCachedFile(note);
+    if (!context.mounted) return;
+
+    final result = await OpenFilex.open(file.path);
+    if (result.type == ResultType.done || !context.mounted) return;
+
+    String url;
+    try {
+      url = await FirebaseStorage.instance
+          .ref(note.storagePath)
+          .getDownloadURL()
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      throw StateError('Install an app that can open .${note.extension} '
+          'files to view this presentation offline.');
+    }
 
     if (!context.mounted) return;
 
@@ -78,7 +98,8 @@ class FileOpenService {
   static Future<void> openExternally(NoteItem note) async {
     final file = await _ensureCachedFile(note);
 
-    await OpenFilex.open(file.path);
+    final result = await OpenFilex.open(file.path);
+    if (result.type != ResultType.done) throw StateError(result.message);
   }
 
   static Future<File> _ensureCachedFile(NoteItem note) async {

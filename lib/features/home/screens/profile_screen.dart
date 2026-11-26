@@ -29,7 +29,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    final user = ref.read(activeUserProvider);
+    final user = ref.read(activeProfileProvider);
     _nameController = TextEditingController(text: user?.displayName ?? '');
   }
 
@@ -41,7 +41,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final user = ref.watch(activeUserProvider);
+    final user = ref.watch(activeProfileProvider);
     final palette = context.scholarPalette;
 
     return SafeArea(

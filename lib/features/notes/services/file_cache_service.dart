@@ -16,6 +16,14 @@ class FileCacheService {
   FileCacheService._();
 
   static Directory? _cacheDirectoryOverride;
+  static final _cacheRevisions = <String, int>{};
+  static const _downloadTimeout = Duration(seconds: 20);
+
+  static bool Function() writeGuard(String storagePath) {
+    final owner = _ownerId(storagePath);
+    final revision = _cacheRevisions[owner];
+    return () => _cacheRevisions[owner] == revision;
+  }
 
   static void setCacheDirectoryForTesting(Directory? directory) {
     _cacheDirectoryOverride = directory;
@@ -77,13 +85,7 @@ class FileCacheService {
       directoryPath = path.join(directoryPath, component);
     }
 
-    final noteDirectory = Directory(directoryPath);
-
-    if (!await noteDirectory.exists()) {
-      await noteDirectory.create(recursive: true);
-    }
-
-    return noteDirectory;
+    return Directory(directoryPath);
   }
 
   static Future<File> _cacheFile(
@@ -189,18 +191,29 @@ class FileCacheService {
     required String storagePath,
     required String fileName,
     required List<int> bytes,
+    bool Function()? shouldStore,
   }) async {
+    final isCurrent = writeGuard(storagePath);
     final file = await _cacheFile(
       storagePath,
       fileName,
     );
 
-    await file.writeAsBytes(
-      bytes,
-      flush: true,
-    );
-
-    return file;
+    if (!isCurrent() || shouldStore?.call() == false) {
+      throw StateError('The cache write is no longer current.');
+    }
+    await file.parent.create(recursive: true);
+    final temporary = await file.parent.createTemp('.download-');
+    try {
+      final partialFile = File(path.join(temporary.path, 'partial'));
+      await partialFile.writeAsBytes(bytes, flush: true);
+      if (!isCurrent() || shouldStore?.call() == false) {
+        throw StateError('The cache write is no longer current.');
+      }
+      return partialFile.renameSync(file.path);
+    } finally {
+      if (await temporary.exists()) await temporary.delete(recursive: true);
+    }
   }
 
   static Future<File> getFile({
@@ -216,17 +229,20 @@ class FileCacheService {
   static Future<File> downloadFromFirebase({
     required String storagePath,
     required String fileName,
+    bool Function()? shouldStore,
   }) async {
+    final isCurrent = writeGuard(storagePath);
     final ref = FirebaseStorage.instance.ref(
       storagePath,
     );
 
-    final url = await ref.getDownloadURL();
-
-    return downloadFromUrl(
+    final bytes = await ref.getData(10 * 1024 * 1024).timeout(_downloadTimeout);
+    if (bytes == null) throw StateError('The note could not be downloaded.');
+    return saveBytes(
       storagePath: storagePath,
       fileName: fileName,
-      url: Uri.parse(url),
+      bytes: bytes,
+      shouldStore: () => isCurrent() && (shouldStore?.call() ?? true),
     );
   }
 
@@ -235,7 +251,8 @@ class FileCacheService {
     required String fileName,
     required Uri url,
   }) async {
-    final response = await http.get(url);
+    final isCurrent = writeGuard(storagePath);
+    final response = await http.get(url).timeout(_downloadTimeout);
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw HttpException(
@@ -248,56 +265,29 @@ class FileCacheService {
       storagePath: storagePath,
       fileName: fileName,
       bytes: response.bodyBytes,
+      shouldStore: isCurrent,
     );
-  }
-
-  static Future<void> syncMissingCaches(
-    Iterable<NoteItem> notes,
-  ) async {
-    for (final note in notes) {
-      if (note.isInternal) {
-        continue;
-      }
-
-      if (note.storagePath.isEmpty) {
-        continue;
-      }
-
-      final cached = await exists(
-        note.storagePath,
-        note.displayFileName,
-      );
-
-      if (cached) {
-        continue;
-      }
-
-      try {
-        await downloadFromFirebase(
-          storagePath: note.storagePath,
-          fileName: note.displayFileName,
-        );
-      } catch (_) {}
-    }
   }
 
   static Future<void> delete({
     required String storagePath,
     required String fileName,
+    bool Function()? shouldDelete,
   }) async {
     final file = await _cacheFile(
       storagePath,
       fileName,
     );
 
-    if (await file.exists()) {
-      await file.delete();
+    if (await file.exists() && shouldDelete?.call() != false) {
+      file.deleteSync();
     }
   }
 
   static Future<void> ensureCacheExists(
-    NoteItem note,
-  ) async {
+    NoteItem note, {
+    bool Function()? shouldStore,
+  }) async {
     final cached = await exists(
       note.storagePath,
       note.displayFileName,
@@ -307,23 +297,28 @@ class FileCacheService {
       return;
     }
 
+    if (shouldStore?.call() == false) return;
     await downloadFromFirebase(
       storagePath: note.storagePath,
       fileName: note.displayFileName,
+      shouldStore: shouldStore,
     );
   }
 
   static Future<void> deleteCache(
-    NoteItem note,
-  ) async {
+    NoteItem note, {
+    bool Function()? shouldDelete,
+  }) async {
     await delete(
       storagePath: note.storagePath,
       fileName: note.displayFileName,
+      shouldDelete: shouldDelete,
     );
   }
 
   static Future<void> clearUserCache(String userId) async {
     if (userId.isEmpty) return;
+    _cacheRevisions.update(userId, (revision) => revision + 1, ifAbsent: () => 1);
 
     final cacheDirectory = await _cacheDirectory();
     final accountDirectory = Directory(

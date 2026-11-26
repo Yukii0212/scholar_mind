@@ -15,6 +15,13 @@ final flashcardSetsProvider = StreamProvider<List<FlashcardSet>>((ref) {
   return ref.watch(flashcardRepositoryProvider).watchSets(userId);
 });
 
+final flashcardSetProvider = StreamProvider.autoDispose
+    .family<FlashcardSet?, String>((ref, setId) {
+  final userId = ref.watch(activeUserProvider)?.uid;
+  if (userId == null) return Stream.value(null);
+  return ref.watch(flashcardRepositoryProvider).watchSet(userId, setId);
+});
+
 final flashcardsProvider =
     StreamProvider.autoDispose.family<List<Flashcard>, String>((ref, setId) {
   final userId = ref.watch(activeUserProvider)?.uid;

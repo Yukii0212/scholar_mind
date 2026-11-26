@@ -21,6 +21,9 @@ class FlashcardSetDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final flashcardSet =
+        ref.watch(flashcardSetProvider(this.flashcardSet.id)).valueOrNull ??
+            this.flashcardSet;
     final cardsAsync = ref.watch(flashcardsProvider(flashcardSet.id));
     final userId = ref.watch(activeUserProvider)?.uid;
 

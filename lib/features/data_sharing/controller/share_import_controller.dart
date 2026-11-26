@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../domain/models/import/import_request.dart';
@@ -19,11 +20,11 @@ class ShareImportController extends _$ShareImportController {
   Future<ShareArchive> importFromShareId(
     String shareId,
   ) async {
-    final snapshot = await ref
-        .read(
-          shareLookupServiceProvider,
-        )
-        .lookup(shareId);
+    final lookup = ref.read(shareLookupServiceProvider);
+    final download = ref.read(shareDownloadServiceProvider);
+    final deserializer = ref.read(shareArchiveDeserializerProvider);
+    final validator = ref.read(validationServiceProvider);
+    final snapshot = await lookup.lookup(shareId);
 
     if (!snapshot.exists) {
       throw Exception(
@@ -59,25 +60,20 @@ class ShareImportController extends _$ShareImportController {
 
     final storagePath = data['storagePath'] as String;
 
-    final archiveJson = await ref
-        .read(
-          shareDownloadServiceProvider,
-        )
-        .downloadArchive(storagePath);
-
-    final archive = ref
-        .read(
-          shareArchiveDeserializerProvider,
-        )
-        .deserialize(archiveJson);
-
-    final validation = ref
-        .read(
-          validationServiceProvider,
-        )
-        .validateArchive(
-          archive,
-        );
+    final Map<String, dynamic> archiveJson;
+    try {
+      archiveJson = await download.downloadArchive(storagePath);
+    } on FirebaseException catch (error) {
+      if (!const {'unauthorized', 'storage/unauthorized'}.contains(error.code)) {
+        rethrow;
+      }
+      throw StateError(
+        'Storage denied the archive download. The link may no longer be '
+        'active, or the Firebase Storage rules may need to be updated.',
+      );
+    }
+    final archive = deserializer.deserialize(archiveJson);
+    final validation = validator.validateArchive(archive);
 
     if (!validation.isValid) {
       throw Exception(

@@ -23,6 +23,7 @@ part 'app_router.g.dart';
 
 @riverpod
 GoRouter appRouter(AppRouterRef ref) {
+  var session = ref.read(authSessionProvider);
   final router = GoRouter(
     initialLocation: '/splash',
     redirect: (context, state) {
@@ -31,42 +32,43 @@ GoRouter appRouter(AppRouterRef ref) {
       // go_router tries to match that whole URI as a location by default,
       // which never matches any path-based route. Rewrite it to the actual
       // in-app path before normal matching/auth redirects run.
-      if (state.uri.scheme == 'scholarmind') {
+      if (state.uri.scheme == 'scholarmind' && state.uri.host == 'share') {
         final segments = state.uri.pathSegments;
 
-        if (segments.isEmpty) {
+        if (segments.length != 1 || !_shareId.hasMatch(segments.single)) {
           return '/home';
         }
 
-        return '/import/share/${segments.last}';
+        return '/import/share/${segments.single}';
       }
 
-      final authState = ref.read(authStateProvider);
-
-      if (authState.isLoading ||
-          ref.read(authControllerProvider).isLoading) {
-        return null;
-      }
-
-      final isLoggedIn = ref.read(activeUserProvider) != null;
       final location = state.matchedLocation;
-
       final isOnSplash = location == '/splash';
       final isOnLogin = location == '/login';
+      final isShareLink = _sharePath.hasMatch(location) ||
+          _sharePath.hasMatch(state.uri.path);
 
       // Always allow the splash screen to display.
       if (isOnSplash) {
         return null;
       }
 
+      if (session.isLoading) {
+        return isShareLink ? _loginForShare(state.uri.path) : null;
+      }
+
+      final isLoggedIn = session.asData?.value != null;
       // Guests may only access the login screen.
       if (!isLoggedIn && !isOnLogin) {
-        return '/login';
+        return isShareLink ? _loginForShare(state.uri.path) : '/login';
       }
 
       // Logged-in users should not return to the login screen.
       if (isLoggedIn && isOnLogin) {
-        return '/home';
+        final destination = state.uri.queryParameters['continue'];
+        return destination != null && _sharePath.hasMatch(destination)
+            ? destination
+            : '/home';
       }
 
       return null;
@@ -156,9 +158,19 @@ GoRouter appRouter(AppRouterRef ref) {
     ],
   );
 
-  ref.listen(authStateProvider, (_, __) => router.refresh());
-  ref.listen(authControllerProvider, (_, __) => router.refresh());
+  ref.listen(authSessionProvider, (_, next) {
+    session = next;
+    router.refresh();
+  });
   ref.onDispose(router.dispose);
 
   return router;
 }
+
+final _shareId = RegExp(r'^[a-zA-Z0-9_-]+$');
+final _sharePath = RegExp(r'^/import/share/[a-zA-Z0-9_-]+$');
+
+String _loginForShare(String path) => Uri(
+      path: '/login',
+      queryParameters: {'continue': path},
+    ).toString();

@@ -13,6 +13,7 @@ class LibraryFolder {
     required this.deletedAt,
     required this.createdAt,
     required this.updatedAt,
+    this.archivedAt,
   });
 
   factory LibraryFolder.fromDocument(
@@ -37,6 +38,7 @@ class LibraryFolder {
       deletedAt: data['deletedAt'] != null
           ? (data['deletedAt'] as Timestamp).toDate()
           : null,
+      archivedAt: (data['archivedAt'] as Timestamp?)?.toDate(),
     );
   }
 
@@ -49,4 +51,5 @@ class LibraryFolder {
   final DateTime? deletedAt;
   final DateTime createdAt;
   final DateTime updatedAt;
+  final DateTime? archivedAt;
 }

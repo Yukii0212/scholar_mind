@@ -99,8 +99,14 @@ service cloud.firestore {
 
       match /flashcard_decks/{deckId} {
         allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow create: if isOwner(userId)
           && validFlashcardDeck(request.resource.data);
+        allow update: if isOwner(userId)
+          && (validFlashcardDeck(request.resource.data)
+            || (validFlashcardDeckMetadata(request.resource.data)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['name', 'tags', 'generationMethod', 'sourceReference',
+                  'description', 'updatedAt'])));
 
         match /cards/{cardId} {
           allow read, delete: if isOwner(userId);
@@ -236,6 +242,9 @@ service cloud.firestore {
         && resource.data.ownerId == request.auth.uid;
       allow create: if isSignedIn()
         && request.resource.data.ownerId == request.auth.uid
+        && (!shareId.matches('v2_.*')
+          || request.resource.data.storagePath == 'users/' + request.auth.uid
+            + '/shared_exports/' + shareId + '/archive.json')
         && validExportLink(request.resource.data);
       // Owners can only revoke; immutable owner/path/expiry fields keep the
       // Storage authorization record trustworthy. Importers may only bump
@@ -279,6 +288,7 @@ service cloud.firestore {
           'parentId',
           'isFavorite',
           'isArchived',
+          'archivedAt',
           'isDeleted',
           'deletedAt',
           'createdAt',
@@ -290,6 +300,8 @@ service cloud.firestore {
         && data.parentId is string
         && data.isFavorite is bool
         && data.isArchived is bool
+        && (data.get('archivedAt', null) == null
+          || data.archivedAt is timestamp)
         && data.isDeleted is bool
         && (data.deletedAt == null || data.deletedAt is timestamp)
         && data.createdAt is timestamp
@@ -498,13 +510,7 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ])
-        && data.name is string
-        && data.name.size() > 0
-        && data.name.size() <= 120
-        && data.tags is list
-        && data.generationMethod in ['manual', 'aiGenerated']
-        && (data.sourceReference == null || data.sourceReference is string)
-        && (data.description == null || data.description is string)
+        && validFlashcardDeckMetadata(data)
         && data.cardCount is int
         && data.sessionsCompleted is int
         && data.cardsReviewed is int
@@ -515,7 +521,17 @@ service cloud.firestore {
         && data.isDeleted is bool
         && (data.deletedAt == null || data.deletedAt is timestamp)
         && data.deletedAsCascade is bool
-        && data.createdAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
+    function validFlashcardDeckMetadata(data) {
+      return data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 120
+        && data.tags is list
+        && data.generationMethod in ['manual', 'aiGenerated']
+        && (data.sourceReference == null || data.sourceReference is string)
+        && (data.description == null || data.description is string)
         && data.updatedAt is timestamp;
     }
 

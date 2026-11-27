@@ -61,29 +61,12 @@ class FileOpenService {
       BuildContext context,
       NoteItem note,
       ) async {
-    final file = await _ensureCachedFile(note);
-    if (!context.mounted) return;
-
-    final result = await OpenFilex.open(file.path);
-    if (result.type == ResultType.done || !context.mounted) return;
-
-    String url;
-    try {
-      url = await FirebaseStorage.instance
-          .ref(note.storagePath)
-          .getDownloadURL()
-          .timeout(const Duration(seconds: 5));
-    } catch (_) {
-      throw StateError('Install an app that can open .${note.extension} '
-          'files to view this presentation offline.');
-    }
-
-    if (!context.mounted) return;
-
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => OfficeDocumentViewerScreen(
-          fileUrl: url,
+          loadFileUrl: () => FirebaseStorage.instance
+              .ref(note.storagePath)
+              .getDownloadURL(),
           title: note.displayFileName,
           onOpenExternally: () => openExternally(note),
         ),

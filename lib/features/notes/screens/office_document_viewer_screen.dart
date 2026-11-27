@@ -4,7 +4,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 /// Renders an Office document (e.g. .pptx) via Google Docs Viewer, since
 /// there's no native Flutter renderer for OOXML slides.
 ///
-/// This sends [fileUrl] to a third-party Google service and requires an
+/// This sends the URL from [loadFileUrl] to Google and requires an
 /// internet connection — [onOpenExternally] is offered as a fallback for
 /// offline use or when the viewer itself fails to load. The viewer page
 /// often loads "successfully" (HTTP-wise) while showing its own error
@@ -13,12 +13,12 @@ import 'package:webview_flutter/webview_flutter.dart';
 class OfficeDocumentViewerScreen extends StatefulWidget {
   const OfficeDocumentViewerScreen({
     super.key,
-    required this.fileUrl,
+    required this.loadFileUrl,
     required this.title,
     required this.onOpenExternally,
   });
 
-  final String fileUrl;
+  final Future<String> Function() loadFileUrl;
   final String title;
   final Future<void> Function() onOpenExternally;
 
@@ -29,7 +29,8 @@ class OfficeDocumentViewerScreen extends StatefulWidget {
 
 class _OfficeDocumentViewerScreenState
     extends State<OfficeDocumentViewerScreen> {
-  late final WebViewController _controller;
+  WebViewController? _controller;
+  int _loadAttempt = 0;
 
   bool _isLoading = true;
   bool _hasError = false;
@@ -37,46 +38,64 @@ class _OfficeDocumentViewerScreenState
   @override
   void initState() {
     super.initState();
+    _loadPreview();
+  }
 
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setNavigationDelegate(
+  Future<void> _loadPreview() async {
+    final attempt = ++_loadAttempt;
+
+    try {
+      final fileUrl =
+          await widget.loadFileUrl().timeout(const Duration(seconds: 15));
+      if (!mounted) return;
+
+      final controller = WebViewController();
+      await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await controller.setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (_) async {
-            final hasError = await _pageShowsError();
+            final hasError = await _pageShowsError(controller);
 
-            if (!mounted) return;
+            if (!mounted || attempt != _loadAttempt || _hasError) return;
 
             setState(() {
               _isLoading = false;
               _hasError = hasError;
             });
           },
-          onWebResourceError: (_) {
-            if (!mounted) return;
-            setState(() {
-              _isLoading = false;
-              _hasError = true;
-            });
+          onWebResourceError: (error) {
+            if (error.isForMainFrame != false) _showPreviewError(attempt);
           },
         ),
-      )
-      ..loadRequest(_viewerUri());
+      );
+      if (!mounted) return;
+
+      setState(() => _controller = controller);
+      await controller.loadRequest(
+        Uri.https('docs.google.com', '/viewer', {
+          'url': fileUrl,
+          'embedded': 'true',
+        }),
+      );
+    } catch (_) {
+      _showPreviewError(attempt);
+    }
   }
 
-  Uri _viewerUri() {
-    return Uri.parse(
-      'https://docs.google.com/viewer'
-      '?url=${Uri.encodeComponent(widget.fileUrl)}&embedded=true',
-    );
+  void _showPreviewError(int attempt) {
+    if (!mounted || attempt != _loadAttempt) return;
+    setState(() {
+      _isLoading = false;
+      _hasError = true;
+    });
   }
 
   // The viewer page frequently loads fine at the HTTP level while showing
   // its own "can't preview this" message, so a plain onWebResourceError
   // check misses it — this inspects the rendered page's own text instead.
-  Future<bool> _pageShowsError() async {
+  Future<bool> _pageShowsError(WebViewController controller) async {
     try {
-      final result = await _controller.runJavaScriptReturningResult(
+      final result = await controller.runJavaScriptReturningResult(
         'document.body ? document.body.innerText.toLowerCase() : ""',
       );
 
@@ -104,13 +123,31 @@ class _OfficeDocumentViewerScreenState
     setState(() {
       _isLoading = true;
       _hasError = false;
+      _controller = null;
     });
 
-    _controller.loadRequest(_viewerUri());
+    _loadPreview();
+  }
+
+  Future<void> _openExternally() async {
+    try {
+      await widget.onOpenExternally();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not open the file. Check that it is downloaded and that '
+            'a compatible app is installed.',
+          ),
+        ),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final controller = _controller;
     // Same reasoning as PdfViewerScreen: the platform-view-backed WebView
     // doesn't tolerate the transient layout pass an interactive
     // edge-swipe/predictive-back gesture puts this route through.
@@ -140,11 +177,11 @@ class _OfficeDocumentViewerScreenState
         body: _hasError
             ? _ErrorState(
                 onRetry: _retry,
-                onOpenExternally: widget.onOpenExternally,
+                onOpenExternally: _openExternally,
               )
             : Stack(
                 children: [
-                  WebViewWidget(controller: _controller),
+                  if (controller != null) WebViewWidget(controller: controller),
                   if (_isLoading)
                     const Center(child: CircularProgressIndicator()),
                 ],

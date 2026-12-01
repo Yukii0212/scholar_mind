@@ -23,7 +23,8 @@ credentials. The resulting `key.properties` file remains ignored by Git.
 
 ## Firebase security rollout
 
-Deploy the Firestore rules and indexes before releasing the app changes:
+Deploy the Firestore rules and indexes before releasing the app changes,
+including the rules for archiving folders and editing legacy flashcard sets:
 
 ```sh
 firebase deploy --only firestore:rules,firestore:indexes
@@ -38,4 +39,14 @@ Backfill all legacy links before deploying the restrictive Storage rules:
 firebase deploy --only storage
 ```
 
-New share links create both records atomically and need no migration.
+New share links use the same ID for the Firestore link and the Storage folder,
+so they no longer need an access mapping. Deploy the updated Storage rules
+before releasing clients that create these links. For cross-account
+downloads, Firebase Storage must have permission to read Firestore; grant
+the Firebase Rules Firestore Service Agent role when prompted by Firebase.
+
+To verify sharing and flashcard writes locally with disposable accounts:
+
+```sh
+firebase emulators:exec --only auth,firestore,storage --project demo-scholar-mind "$(command -v node) test/firebase_share_rules_smoke.mjs"
+```

@@ -81,7 +81,7 @@ class _ShareScreenState extends ConsumerState<ShareScreen> {
                 ),
               );
             },
-          ),
+          ).then<void>((_) {}, onError: (Object _, StackTrace __) {}),
     );
   }
 

@@ -93,7 +93,11 @@ class NoteItem {
   /// filename wherever the file is actually cached or opened, without
   /// needing a data migration for notes renamed before the fix.
   String get displayFileName {
-    if (isInternal || extension.isEmpty) return name;
+    return isInternal ? name : fileNameWithExtension(name, extension);
+  }
+
+  static String fileNameWithExtension(String name, String extension) {
+    if (extension.isEmpty) return name;
 
     final suffix = '.$extension';
 

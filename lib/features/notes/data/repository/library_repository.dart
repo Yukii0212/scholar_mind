@@ -109,6 +109,16 @@ class LibraryRepository {
     });
   }
 
+  Stream<List<NoteItem>> watchCacheNotes(String userId) =>
+      _notes(userId).snapshots().map(
+            (snapshot) => snapshot.docs.map(NoteItem.fromDocument).toList(),
+          );
+
+  Stream<List<LibraryFolder>> watchCacheFolders(String userId) =>
+      _folders(userId).snapshots().map(
+            (snapshot) => snapshot.docs.map(LibraryFolder.fromDocument).toList(),
+          );
+
   Future<void> softDeleteFolder({
     required String userId,
     required String folderId,
@@ -840,6 +850,7 @@ class LibraryRepository {
     final safeName = _safeStorageFileName(name);
     final storagePath = 'users/$userId/notes/${noteReference.id}/$safeName';
     final storageReference = _storage.ref(storagePath);
+    final canCache = FileCacheService.writeGuard(storagePath);
 
     await storageReference.putData(
       fileBytes,
@@ -873,6 +884,8 @@ class LibraryRepository {
       await storageReference.delete();
       rethrow;
     }
+
+    await _saveUploadedCache(storagePath, name, extension, fileBytes, canCache);
   }
 
   Future<void> renameFolder({
@@ -940,6 +953,7 @@ class LibraryRepository {
   }) {
     return _folders(userId).doc(folderId).update({
       'isArchived': isArchived,
+      'archivedAt': isArchived ? FieldValue.serverTimestamp() : null,
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
@@ -961,6 +975,7 @@ class LibraryRepository {
     final safeName = _safeStorageFileName(fileName);
     final storagePath = 'users/$userId/notes/${noteReference.id}/$safeName';
     final storageReference = _storage.ref(storagePath);
+    final canCache = FileCacheService.writeGuard(storagePath);
 
     await storageReference.putData(
       bytes,
@@ -992,7 +1007,33 @@ class LibraryRepository {
       rethrow;
     }
 
+    await _saveUploadedCache(
+      storagePath,
+      fileName,
+      extension.toLowerCase(),
+      bytes,
+      canCache,
+    );
     return storagePath;
+  }
+
+  Future<void> _saveUploadedCache(
+    String storagePath,
+    String name,
+    String extension,
+    Uint8List bytes,
+    bool Function() canCache,
+  ) async {
+    try {
+      await FileCacheService.saveBytes(
+        storagePath: storagePath,
+        fileName: NoteItem.fileNameWithExtension(name, extension),
+        bytes: bytes,
+        shouldStore: canCache,
+      );
+    } catch (_) {
+      // Local disk failures must not turn a successful upload into a retry.
+    }
   }
 
   Future<void> _deleteStorageObject(NoteItem note) async {

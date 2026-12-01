@@ -97,8 +97,12 @@ class _FlashcardSetEditorScreenState
                             prefixIcon: Icon(Icons.style_outlined),
                           ),
                           validator: (value) {
-                            if ((value ?? '').trim().isEmpty) {
+                            final name = (value ?? '').trim();
+                            if (name.isEmpty) {
                               return 'Enter a set name';
+                            }
+                            if (name.runes.length > 120) {
+                              return 'Use 120 characters or fewer';
                             }
                             return null;
                           },
@@ -180,6 +184,11 @@ class _FlashcardSetEditorScreenState
           );
       if (!mounted) return;
       Navigator.of(context).pop();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Unable to save the flashcard set.')),
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }

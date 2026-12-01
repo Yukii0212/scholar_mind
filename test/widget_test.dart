@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scholar_mind/core/theme/app_design.dart';
 import 'package:scholar_mind/features/auth/providers/auth_provider.dart';
 import 'package:scholar_mind/features/auth/screens/login_screen.dart';
 
@@ -22,8 +23,8 @@ void main() {
       ),
     );
 
-    expect(find.text('ScholarMind'), findsOneWidget);
+    expect(find.byType(ScholarBrand), findsOneWidget);
     expect(find.text('Continue with Google'), findsOneWidget);
-    expect(find.byIcon(Icons.login), findsOneWidget);
+    expect(find.byIcon(Icons.login_rounded), findsOneWidget);
   });
 }

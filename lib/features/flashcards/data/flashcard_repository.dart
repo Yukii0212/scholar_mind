@@ -129,6 +129,13 @@ class FlashcardRepository {
     return FlashcardSet.fromFirestore(snapshot);
   }
 
+  Stream<FlashcardSet?> watchSet(String userId, String setId) {
+    return _sets(userId).doc(setId).snapshots().map(
+          (snapshot) =>
+              snapshot.exists ? FlashcardSet.fromFirestore(snapshot) : null,
+        );
+  }
+
   Future<Flashcard?> getCard({
     required String userId,
     required String setId,
@@ -164,34 +171,36 @@ class FlashcardRepository {
   }) async {
     final reference =
         setId == null ? _sets(userId).doc() : _sets(userId).doc(setId);
-    final existing = setId == null ? null : await reference.get();
-    final existingData = existing?.data();
     final now = Timestamp.fromDate(DateTime.now());
 
-    await reference.set(
-      {
-        'name': name,
-        'tags': _cleanTags(tags),
-        'generationMethod': generationMethod.name,
-        'sourceReference': sourceReference,
-        'description': description,
-        'cardCount': existingData?['cardCount'] as int? ?? 0,
-        'sessionsCompleted': existingData?['sessionsCompleted'] as int? ?? 0,
-        'cardsReviewed': existingData?['cardsReviewed'] as int? ?? 0,
-        'knownCards': existingData?['knownCards'] as int? ?? 0,
-        'needsReviewCards': existingData?['needsReviewCards'] as int? ?? 0,
-        'folderId': folderId ??
-            existingData?['folderId'] as String? ??
-            FlashcardFolder.rootId,
-        'isArchived': existingData?['isArchived'] as bool? ?? false,
-        'isDeleted': existingData?['isDeleted'] as bool? ?? false,
-        'deletedAt': existingData?['deletedAt'],
-        'deletedAsCascade': existingData?['deletedAsCascade'] as bool? ?? false,
-        'createdAt': existingData?['createdAt'] as Timestamp? ?? now,
-        'updatedAt': now,
-      },
-      SetOptions(merge: true),
-    );
+    final metadata = {
+      'name': name,
+      'tags': _cleanTags(tags),
+      'generationMethod': generationMethod.name,
+      'sourceReference': sourceReference,
+      'description': description,
+      'updatedAt': now,
+    };
+
+    if (setId != null) {
+      await reference.update(metadata);
+      return reference.id;
+    }
+
+    await reference.set({
+      ...metadata,
+      'cardCount': 0,
+      'sessionsCompleted': 0,
+      'cardsReviewed': 0,
+      'knownCards': 0,
+      'needsReviewCards': 0,
+      'folderId': folderId ?? FlashcardFolder.rootId,
+      'isArchived': false,
+      'isDeleted': false,
+      'deletedAt': null,
+      'deletedAsCascade': false,
+      'createdAt': now,
+    });
 
     return reference.id;
   }
